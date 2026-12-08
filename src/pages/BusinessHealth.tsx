@@ -441,7 +441,7 @@ export default function BusinessHealth() {
       inSelectedRange(e.date),
     );
     const filteredPurchases = purchases.filter((p: any) =>
-      inSelectedRange(p.createdAt || p.billDate || p.id),
+      inSelectedRange(p.billDate || p.createdAt || p.id),
     );
     const filteredPurchaseReturns = (rawData.purchaseReturns || []).filter(
       (r: any) => inSelectedRange(r.date),
@@ -457,7 +457,7 @@ export default function BusinessHealth() {
       ...filteredPurchases
         .map((p: any) =>
           p?.createdAt || p?.billDate || p?.id
-            ? new Date(p.createdAt || p.billDate || p.id)
+            ? new Date(p.billDate || p.createdAt || p.id)
             : null,
         )
         .filter((d: Date | null): d is Date => !!d && !Number.isNaN(d.getTime())),

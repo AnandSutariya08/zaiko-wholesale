@@ -144,6 +144,9 @@ export default function Dashboard() {
     pendingCollection: 0,
     expectedProfit: 0,
     expectedTotalNetProfit: 0,
+    revenueForGP: 0,
+    collectedRevenueForGP: 0,
+    pendingRevenueForGP: 0,
   });
   const [chartData, setChartData] = useState({
     monthlySpendVsSales: [] as {
@@ -316,7 +319,7 @@ export default function Dashboard() {
         if (b.date) yearSet.add(new Date(b.date).getFullYear());
       });
       recognizedPurchaseBills.forEach((pb) => {
-        const dateStr = pb.createdAt || pb.billDate || pb.id;
+        const dateStr = pb.billDate || pb.createdAt || pb.id;
         if (dateStr) yearSet.add(new Date(dateStr).getFullYear());
       });
       const years = Array.from(yearSet).sort();
@@ -344,7 +347,7 @@ export default function Dashboard() {
       );
       setBillsInRange(filteredBillsInRange);
       const purchaseBillsInRange = recognizedPurchaseBills.filter((pb) =>
-        filterByYearMonth(pb.createdAt || pb.billDate || pb.id),
+        filterByYearMonth(pb.billDate || pb.createdAt || pb.id),
       );
       const returnsInRange = allReturns.filter((ret) => {
         if (
@@ -384,6 +387,10 @@ export default function Dashboard() {
         const netTax = roundToTwoDecimals(
           (bill.totalTax || 0) * (1 - returnRatio),
         );
+        // Revenue for gross profit: include GST only when this sale bill charged GST
+        // (non-GST bills have totalTax = 0). COGS likewise includes GST only for
+        // purchases made with GST, so both sides stay comparable.
+        const netRevenueForGP = roundToTwoDecimals(netSubtotalAfterDiscount + netTax);
         const isFullyPaid =
           bill.paymentStatus === "paid" || bill.paymentStatus === "overpaid";
         const paidRaw = isFullyPaid
@@ -401,6 +408,7 @@ export default function Dashboard() {
           netTotal,
           netSubtotalAfterDiscount,
           netTax,
+          netRevenueForGP,
           recognizedPaid,
           pending,
           paymentRatio,
@@ -717,7 +725,7 @@ export default function Dashboard() {
 
       purchaseBillsInRange.forEach((pb) => {
         const { key, label } = getBucketKeyLabel(
-          pb.createdAt || pb.billDate || pb.id,
+          pb.billDate || pb.createdAt || pb.id,
         );
         if (!buckets[key])
           buckets[key] = { label, sales: 0, purchases: 0, profit: 0 };
@@ -861,7 +869,7 @@ export default function Dashboard() {
             estimatedCost * (1 - returnRatio),
           );
 
-          const netSubtotal = financials.netSubtotalAfterDiscount;
+          const netSubtotal = financials.netRevenueForGP;
           const paidCost = roundToTwoDecimals(
             netEstimatedCost * paidCollectionRatio,
           );
@@ -919,6 +927,24 @@ export default function Dashboard() {
             includedInExpected: boolean;
           }>,
         },
+      );
+
+      const revenueForGP = roundToTwoDecimals(
+        filteredBillsInRange.reduce((sum, bill) => {
+          const financials = getBillFinancials(bill);
+          return financials.netTotal > 0 ? sum + financials.netRevenueForGP : sum;
+        }, 0),
+      );
+      const collectedRevenueForGP = roundToTwoDecimals(
+        filteredBillsInRange.reduce((sum, bill) => {
+          const financials = getBillFinancials(bill);
+          return financials.netTotal > 0
+            ? sum + financials.netRevenueForGP * financials.paymentRatio
+            : sum;
+        }, 0),
+      );
+      const pendingRevenueForGP = roundToTwoDecimals(
+        revenueForGP - collectedRevenueForGP,
       );
 
       const totalCOGS = roundToTwoDecimals(invoiceLevelProfitBreakdown.totalCOGS);
@@ -979,6 +1005,9 @@ export default function Dashboard() {
         pendingCollection: pendingAmount,
         expectedProfit,
         expectedTotalNetProfit,
+        revenueForGP,
+        collectedRevenueForGP,
+        pendingRevenueForGP,
       });
 
       setChartData({
@@ -1043,7 +1072,13 @@ export default function Dashboard() {
           const costPrice = getBillItemCostBasis(item, bill.date);
           const itemCost = roundToTwoDecimals(item.quantity * costPrice);
           const itemDiscount = roundToTwoDecimals(item.amount * discountRatio);
-          const itemRevenue = roundToTwoDecimals(item.amount - itemDiscount);
+          const itemTax =
+            (bill.totalTax || 0) > 0
+              ? (item.cgst || 0) + (item.sgst || 0) + (item.igst || 0)
+              : 0;
+          const itemRevenue = roundToTwoDecimals(
+            item.amount - itemDiscount + itemTax,
+          );
           const itemProfit = roundToTwoDecimals(itemRevenue - itemCost);
 
           productStats[item.productId].revenue += itemRevenue;
@@ -1091,8 +1126,8 @@ export default function Dashboard() {
 
       Object.values(productStats).forEach((stat) => {
         stat.margin =
-          stat.cost > 0
-            ? roundToTwoDecimals((stat.profit / stat.cost) * 100)
+          stat.revenue > 0
+            ? roundToTwoDecimals((stat.profit / stat.revenue) * 100)
             : 0;
       });
 
@@ -1887,7 +1922,7 @@ export default function Dashboard() {
                     </div>
                     <div className="flex flex-col gap-1 mt-1.5 sm:mt-2">
                       <span className="text-[10px] sm:text-xs text-muted-foreground break-words">
-                        (Collected + Pending) Revenue - COGS incl. GST
+                        (Collected + Pending) Revenue - COGS, GST counted where billed
                       </span>
                       {/* <span className="text-[10px] sm:text-xs text-muted-foreground break-words">
                         Other Gross Profit (collected/overdue/non-pending):{" "}
@@ -2155,8 +2190,8 @@ export default function Dashboard() {
                         {formatCurrency(Math.abs(stats.profit))}
                       </p>
                       <p className="text-[10px] sm:text-xs text-muted-foreground break-words">
-                        {stats.totalCOGS > 0
-                          ? `Margin: ${((stats.grossProfit / stats.totalCOGS) * 100).toFixed(1)}%`
+                        {stats.revenueForGP > 0
+                          ? `Margin: ${((stats.grossProfit / stats.revenueForGP) * 100).toFixed(1)}%`
                           : "No revenue"}
                       </p>
                     </div>
@@ -2171,10 +2206,10 @@ export default function Dashboard() {
                       <div className="space-y-1">
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">
-                            Collected Revenue (after discount)
+                            Collected Revenue (incl. GST if billed)
                           </span>
                           <span className="font-semibold text-emerald-600">
-                            {formatCurrency(stats.totalRevenue)}
+                            {formatCurrency(stats.collectedRevenueForGP)}
                           </span>
                         </div>
                         <div className="flex justify-between">
@@ -2182,7 +2217,7 @@ export default function Dashboard() {
                             + Pending Collection
                           </span>
                           <span className="font-medium text-amber-600">
-                            +{formatCurrency(stats.pendingAmount)}
+                            +{formatCurrency(stats.pendingRevenueForGP)}
                           </span>
                         </div>
                         <div className="flex justify-between">
@@ -2190,11 +2225,11 @@ export default function Dashboard() {
                             Total Revenue for GP
                           </span>
                           <span className="font-semibold text-emerald-600">
-                            {formatCurrency(stats.totalRevenue + stats.pendingAmount)}
+                            {formatCurrency(stats.revenueForGP)}
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-muted-foreground">- COGS</span>
+                          <span className="text-muted-foreground">- COGS (incl. GST if purchased with GST)</span>
                           <span className="font-medium text-orange-600">
                             -{formatCurrency(stats.totalCOGS)}
                           </span>
@@ -2253,8 +2288,8 @@ export default function Dashboard() {
                           <span
                             className={`font-bold text-lg ${stats.grossProfit >= 0 ? "text-emerald-600" : "text-red-600"}`}
                           >
-                            {stats.totalCOGS > 0
-                              ? `${((stats.grossProfit / stats.totalCOGS) * 100).toFixed(1)}%`
+                            {stats.revenueForGP > 0
+                              ? `${((stats.grossProfit / stats.revenueForGP) * 100).toFixed(1)}%`
                               : "0%"}
                           </span>
                         </div>

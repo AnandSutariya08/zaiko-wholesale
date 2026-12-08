@@ -501,8 +501,8 @@ export const DashboardPDF = ({
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Profit Margin</Text>
           <Text style={styles.summaryValue}>
-            {stats.totalCOGS > 0
-              ? ((stats.grossProfit / stats.totalCOGS) * 100).toFixed(2)
+            {stats.revenueForGP > 0
+              ? ((stats.grossProfit / stats.revenueForGP) * 100).toFixed(2)
               : "0.00"}
             %
           </Text>
