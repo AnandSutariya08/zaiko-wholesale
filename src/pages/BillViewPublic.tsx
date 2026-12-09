@@ -8,7 +8,7 @@ import {
   numberToWords,
   formatToTwoDecimals,
 } from "@/lib/billUtils";
-import { getCompanyProfile, getBills } from "@/lib/storage";
+import { getCompanyProfile, getBillById } from "@/lib/storage";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { QRCodeSVG } from "qrcode.react";
 
@@ -21,12 +21,11 @@ export default function BillViewPublic() {
   useEffect(() => {
     const loadData = async () => {
       if (id) {
-        const [billsData, companyData] = await Promise.all([
-          getBills(),
+        const [foundBill, companyData] = await Promise.all([
+          getBillById(id),
           getCompanyProfile(),
         ]);
-        const foundBill = billsData.find((b) => b.id === id);
-        setBill(foundBill || null);
+        setBill(foundBill);
         setCompany(companyData);
         setLoading(false);
       }

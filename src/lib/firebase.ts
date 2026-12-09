@@ -5,6 +5,7 @@ import {
   enableIndexedDbPersistence,
 } from "firebase/firestore";
 import { getStorage, FirebaseStorage } from "firebase/storage";
+import { getAuth, Auth } from "firebase/auth";
 
 // Firebase configuration
 // TODO: Replace with your actual Firebase config
@@ -21,9 +22,11 @@ const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 
+// Firebase Auth: the billing app signs in with email + password, and the
+// Firestore / Storage rules only allow accounts with the "billing" custom claim.
+export const auth: Auth = getAuth(app);
+
 // Initialize Firestore
-// Note: Firebase Auth is not initialized since we're using static login (admin/123)
-// This helps avoid CORS issues related to credential-based authentication
 export const db: Firestore = getFirestore(app);
 
 // Initialize Storage

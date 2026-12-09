@@ -574,6 +574,26 @@ export const getBills = async (): Promise<Bill[]> => {
   }
 };
 
+// Single bill by id: used by the public bill link, which may only read one bill.
+export const getBillById = async (billId: string): Promise<Bill | null> => {
+  try {
+    const snap = await getDoc(doc(db, COLLECTIONS.BILLS, billId));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      ...data,
+      client: {
+        ...data.client,
+        billingAddress: data.client?.billingAddress || data.client?.address || "",
+        shippingAddress: data.client?.shippingAddress || "",
+      },
+    } as Bill;
+  } catch (error) {
+    console.error("Error getting bill:", error);
+    return null;
+  }
+};
+
 export const saveBill = async (bill: Bill): Promise<void> => {
   try {
     const userId = getUserId();

@@ -14,6 +14,7 @@ export {
   deleteProduct,
   updateProductStock,
   getBills,
+  getBillById,
   saveBill,
   deleteBill,
   getBillCounter,

@@ -15,11 +15,10 @@ import { toast } from "sonner";
 import { Loader2, Lock } from "lucide-react";
 import {
   getCompanyProfile,
-  getUserPreference,
   setUserPreference,
-  getCreators,
 } from "@/lib/storage";
-import { BillCreator } from "@/types";
+import { signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { auth } from "@/lib/firebase";
 
 const AUTH_KEY = "authenticated";
 const SESSION_EXPIRY_KEY = "sessionExpiry";
@@ -27,7 +26,10 @@ const USER_ROLE_KEY = "userRole";
 const USER_NAME_KEY = "userName";
 const USER_PERMISSIONS_KEY = "userPermissions";
 const SESSION_DURATION = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
-const ADMIN_CREDENTIALS = { username: "ZAIKOENTER", password: "Zaiko@#$Zaiko" };
+// Admin signs in with Firebase Auth. "ZAIKOENTER" is kept as the login name and
+// mapped to this Firebase account; the password lives only in Firebase.
+const ADMIN_USERNAME = "ZAIKOENTER";
+const ADMIN_EMAIL = "zaikoenter@zaikowholesale.app";
 
 export default function Auth() {
   const [username, setUsername] = useState("");
@@ -58,29 +60,32 @@ export default function Auth() {
     setLoading(true);
 
     try {
-      // 1. Check Admin Credentials
-      if (
-        username === ADMIN_CREDENTIALS.username &&
-        password === ADMIN_CREDENTIALS.password
-      ) {
-        loginUser("admin", "Admin", []);
+      const typed = username.trim();
+      const email = typed.includes("@")
+        ? typed
+        : typed.toUpperCase() === ADMIN_USERNAME
+          ? ADMIN_EMAIL
+          : null;
+      if (!email) {
+        toast.error("Invalid credentials");
         return;
       }
 
-      // 2. Check Creator Credentials
-      const creators = await getCreators();
-      const creator = creators.find(
-        (c: BillCreator) =>
-          c.name.toLowerCase() === username.toLowerCase() &&
-          c.password === password,
-      );
-
-      if (creator) {
-        loginUser("creator", creator.name, creator.permissions || []);
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        // Only accounts approved for the billing app (custom claim) may enter.
+        const token = await cred.user.getIdTokenResult(true);
+        if (token.claims.billing !== true) {
+          await signOut(auth);
+          toast.error("This account is not allowed to use the billing app");
+          return;
+        }
+      } catch {
+        toast.error("Invalid credentials");
         return;
       }
 
-      toast.error("Invalid credentials");
+      loginUser("admin", "Admin", []);
     } catch (error) {
       console.error("Login error:", error);
       toast.error("An error occurred during login");
@@ -193,17 +198,22 @@ export default function Auth() {
 }
 
 export const isAuthenticated = async (): Promise<boolean> => {
+  // A Firebase sign-in is required: the database only answers signed-in,
+  // approved accounts. Old localStorage-only sessions are sent to the login page.
+  await auth.authStateReady();
+  if (!auth.currentUser) {
+    clearLocalSession();
+    return false;
+  }
+
   // Check localStorage first (per-device/browser)
   const authStatus = localStorage.getItem(AUTH_KEY);
   const expiryTime = localStorage.getItem(SESSION_EXPIRY_KEY);
 
   if (authStatus !== "true" || !expiryTime) {
     // Clear any stale data
-    localStorage.removeItem(AUTH_KEY);
-    localStorage.removeItem(SESSION_EXPIRY_KEY);
-    localStorage.removeItem(USER_ROLE_KEY);
-    localStorage.removeItem(USER_NAME_KEY);
-    localStorage.removeItem(USER_PERMISSIONS_KEY);
+    clearLocalSession();
+    await signOut(auth).catch(() => undefined);
     return false;
   }
 
@@ -213,26 +223,28 @@ export const isAuthenticated = async (): Promise<boolean> => {
 
   if (now > expiry) {
     // Session expired, clear auth
-    localStorage.removeItem(AUTH_KEY);
-    localStorage.removeItem(SESSION_EXPIRY_KEY);
-    localStorage.removeItem(USER_ROLE_KEY);
-    localStorage.removeItem(USER_NAME_KEY);
-    localStorage.removeItem(USER_PERMISSIONS_KEY);
+    clearLocalSession();
+    await signOut(auth).catch(() => undefined);
     return false;
   }
 
   return true;
 };
 
-export const logout = async (): Promise<void> => {
-  // Clear localStorage (per-device/browser)
+const clearLocalSession = () => {
   localStorage.removeItem(AUTH_KEY);
   localStorage.removeItem(SESSION_EXPIRY_KEY);
   localStorage.removeItem(USER_ROLE_KEY);
   localStorage.removeItem(USER_NAME_KEY);
   localStorage.removeItem(USER_PERMISSIONS_KEY);
-  // Also clear Firestore preference for consistency
-  await setUserPreference(AUTH_KEY, "false");
+};
+
+export const logout = async (): Promise<void> => {
+  // Clear localStorage (per-device/browser)
+  clearLocalSession();
+  // Also clear Firestore preference for consistency (needs the sign-in, so before signOut)
+  await setUserPreference(AUTH_KEY, "false").catch(() => undefined);
+  await signOut(auth).catch(() => undefined);
 };
 
 export const checkSessionExpiry = (): boolean => {
