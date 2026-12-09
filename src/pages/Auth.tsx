@@ -19,6 +19,11 @@ import {
 } from "@/lib/storage";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import {
+  ADMIN_USERNAME,
+  getActiveStaffRecord,
+  lookupStaffEmail,
+} from "@/lib/staffAccounts";
 
 const AUTH_KEY = "authenticated";
 const SESSION_EXPIRY_KEY = "sessionExpiry";
@@ -26,10 +31,14 @@ const USER_ROLE_KEY = "userRole";
 const USER_NAME_KEY = "userName";
 const USER_PERMISSIONS_KEY = "userPermissions";
 const SESSION_DURATION = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
-// Admin signs in with Firebase Auth. "ZAIKOENTER" is kept as the login name and
-// mapped to this Firebase account; the password lives only in Firebase.
-const ADMIN_USERNAME = "ZAIKOENTER";
+// Everyone signs in with Firebase Auth; passwords live only in Firebase.
+// "ZAIKOENTER" maps to the admin account; staff usernames are looked up in
+// staffLogins (see src/lib/staffAccounts.ts).
 const ADMIN_EMAIL = "zaikoenter@zaikowholesale.app";
+
+// While a login is running, the session check must not sign the new user out
+// (Firebase signs in a moment before the local session flag is written).
+let loginInProgress = false;
 
 export default function Auth() {
   const [username, setUsername] = useState("");
@@ -59,37 +68,49 @@ export default function Auth() {
     e.preventDefault();
     setLoading(true);
 
+    loginInProgress = true;
     try {
       const typed = username.trim();
       const email = typed.includes("@")
         ? typed
         : typed.toUpperCase() === ADMIN_USERNAME
           ? ADMIN_EMAIL
-          : null;
+          : await lookupStaffEmail(typed);
       if (!email) {
         toast.error("Invalid credentials");
         return;
       }
 
+      let uid: string;
+      let isAdmin = false;
       try {
         const cred = await signInWithEmailAndPassword(auth, email, password);
-        // Only accounts approved for the billing app (custom claim) may enter.
-        const token = await cred.user.getIdTokenResult(true);
-        if (token.claims.billing !== true) {
-          await signOut(auth);
-          toast.error("This account is not allowed to use the billing app");
-          return;
-        }
+        uid = cred.user.uid;
+        const token = await cred.user.getIdTokenResult();
+        isAdmin = token.claims.billing === true;
       } catch {
         toast.error("Invalid credentials");
         return;
       }
 
-      loginUser("admin", "Admin", []);
+      if (isAdmin) {
+        loginUser("admin", "Admin", []);
+        return;
+      }
+
+      // Staff: needs an active staff record created by the admin
+      const staff = await getActiveStaffRecord(uid);
+      if (!staff) {
+        await signOut(auth).catch(() => undefined);
+        toast.error("This account is not allowed to use the billing app");
+        return;
+      }
+      loginUser("creator", staff.name, staff.permissions || []);
     } catch (error) {
       console.error("Login error:", error);
       toast.error("An error occurred during login");
     } finally {
+      loginInProgress = false;
       setLoading(false);
     }
   };
@@ -211,9 +232,9 @@ export const isAuthenticated = async (): Promise<boolean> => {
   const expiryTime = localStorage.getItem(SESSION_EXPIRY_KEY);
 
   if (authStatus !== "true" || !expiryTime) {
-    // Clear any stale data
-    clearLocalSession();
-    await signOut(auth).catch(() => undefined);
+    // No app session on this device (or a login is finishing right now):
+    // not signed in to the app, but leave the Firebase sign-in alone.
+    if (!loginInProgress) clearLocalSession();
     return false;
   }
 
@@ -224,12 +245,28 @@ export const isAuthenticated = async (): Promise<boolean> => {
   if (now > expiry) {
     // Session expired, clear auth
     clearLocalSession();
-    await signOut(auth).catch(() => undefined);
+    if (!loginInProgress) await signOut(auth).catch(() => undefined);
     return false;
+  }
+
+  // Staff: their access ends as soon as the admin removes them or changes
+  // their password, so re-check the staff record once per app load.
+  if (localStorage.getItem(USER_ROLE_KEY) !== "admin") {
+    const uid = auth.currentUser.uid;
+    if (staffCheck?.uid !== uid) {
+      staffCheck = { uid, ok: getActiveStaffRecord(uid).then((r) => !!r) };
+    }
+    if (!(await staffCheck.ok)) {
+      staffCheck = null;
+      await logout();
+      return false;
+    }
   }
 
   return true;
 };
+
+let staffCheck: { uid: string; ok: Promise<boolean> } | null = null;
 
 const clearLocalSession = () => {
   localStorage.removeItem(AUTH_KEY);

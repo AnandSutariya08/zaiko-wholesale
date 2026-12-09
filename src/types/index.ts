@@ -26,6 +26,9 @@ export interface BillCreator {
   expoId?: string; // For segmented views
   permissions?: string[]; // Array of paths or keys they can access
   createdAt: string;
+  email?: string; // Firebase Auth login email (generated, see staffAccounts.ts)
+  username?: string; // Lowercased login username
+  active?: boolean; // Staff can sign in only while true
 }
 
 export interface BankAccount {

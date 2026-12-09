@@ -2,21 +2,33 @@ rules_version = '2';
 
 // Billing app (default database).
 //
-// Only Firebase accounts carrying the custom claim  billing: true  can read or
-// write. A plain Firebase login is not enough: this project also hosts the
-// Zaiko report panel, and anyone can create a login with the public web key.
-// The claim is set by a project owner (Admin SDK / Identity Toolkit API), never
-// from the app.
+// Who gets in:
+//  - the admin: a Firebase account with the custom claim  billing: true
+//    (set by a project owner, never from the app);
+//  - staff: a Firebase account whose creators/{uid} record exists with
+//    active == true. Only the admin can create, change or remove these.
+// A plain Firebase login is not enough: this project also hosts the Zaiko
+// report panel, and anyone can create a login with the public web key.
 //
 // Public exceptions (no login):
-//  - company/{id}: one document read, for the login page logo and shared bills
-//  - bills/{id}:   one document read by its unguessable id, for the shared bill
-//                  link /view/bill/:id. Listing bills still needs the claim.
+//  - company/{id}:      one document read, for the login page logo and shared bills
+//  - bills/{id}:        one document read by its unguessable id, for /view/bill/:id
+//  - staffLogins/{name}: one document read (login email only), so the login page
+//                        can turn a staff username into the Firebase email
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isBillingUser() {
+    function isAdmin() {
       return request.auth != null && request.auth.token.billing == true;
+    }
+
+    function isStaff() {
+      let path = /databases/$(database)/documents/creators/$(request.auth.uid);
+      return request.auth != null && exists(path) && get(path).data.active == true;
+    }
+
+    function isBillingUser() {
+      return isAdmin() || isStaff();
     }
 
     match /company/{docId} {
@@ -27,8 +39,20 @@ service cloud.firestore {
       allow get: if true;
     }
 
-    match /{document=**} {
-      allow read, write: if isBillingUser();
+    match /staffLogins/{username} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+
+    match /creators/{uid} {
+      allow get: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow list, write: if isAdmin();
+    }
+
+    // Everything else
+    match /{collection}/{document=**} {
+      allow read, write: if isBillingUser()
+        && collection != 'creators' && collection != 'staffLogins';
     }
   }
 }

@@ -3,8 +3,8 @@ rules_version = '2';
 // Shared by the live bucket (zaiko-wholesale.firebasestorage.app) between:
 //  - the Zaiko report panel + AWB scanner: companies/ and productImages/,
 //    any signed-in user of that app (unchanged from its own rules), and
-//  - this billing app: every other folder, only accounts with the custom
-//    claim  billing: true  (see firestore.rules).
+//  - this billing app: every other folder, only the admin (custom claim
+//    billing: true) and active staff (see firestore.rules).
 //
 // Files are shown through download URLs, which carry their own access token,
 // so logos, signatures and product photos keep displaying on invoices and
@@ -13,8 +13,15 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
 
+    // Admin (custom claim) or active staff (creators/{uid} in the billing
+    // app's default Firestore database; needs the one-time
+    // firebaserules.firestoreServiceAgent role for the Storage service agent).
     function isBillingUser() {
-      return request.auth != null && request.auth.token.billing == true;
+      return request.auth != null && (
+        request.auth.token.billing == true ||
+        (firestore.exists(/databases/(default)/documents/creators/$(request.auth.uid)) &&
+         firestore.get(/databases/(default)/documents/creators/$(request.auth.uid)).data.active == true)
+      );
     }
 
     // Report panel (unchanged)

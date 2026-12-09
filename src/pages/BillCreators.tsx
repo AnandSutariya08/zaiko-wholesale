@@ -35,9 +35,14 @@ import {
   getSampleBills,
   saveCompanyProfile,
   getCreators,
-  saveCreator,
-  deleteCreator,
 } from "@/lib/storage";
+import {
+  createStaff,
+  deleteStaff,
+  updateStaff,
+  MIN_PASSWORD_LENGTH,
+  StaffType,
+} from "@/lib/staffAccounts";
 import {
   Bill,
   SampleBill,
@@ -117,6 +122,7 @@ export default function BillCreators() {
   );
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showEditPassword, setShowEditPassword] = useState(false);
+  const [savingStaff, setSavingStaff] = useState(false);
 
   useEffect(() => {
     const loadData = async () => {
@@ -160,84 +166,120 @@ export default function BillCreators() {
   }, []);
 
   const handleAddCreator = async () => {
-    if (!newCreatorName.trim()) return;
-    if (creators.some((c) => c.name === newCreatorName.trim())) {
-      toast({ title: "Creator already exists", variant: "destructive" });
+    if (!newCreatorName.trim() || savingStaff) return;
+    if (newCreatorPassword.length < MIN_PASSWORD_LENGTH) {
+      toast({
+        title: `Password must be at least ${MIN_PASSWORD_LENGTH} characters`,
+        variant: "destructive",
+      });
       return;
     }
-
-    const newCreator: BillCreator = {
-      id: Math.random().toString(36).substr(2, 9),
-      name: newCreatorName.trim(),
-      password: newCreatorPassword.trim(),
-      type: newCreatorType,
-      expoId: newCreatorType === "Expo" ? newExpoId : undefined,
-      permissions: newCreatorPermissions,
-      createdAt: new Date().toISOString(),
-    };
-
-    await saveCreator(newCreator);
-    setCreators([...creators, newCreator]);
-    setNewCreatorName("");
-    setNewCreatorPassword("");
-    setNewCreatorPermissions([
-      "/",
-      "/bills",
-      "/sample-bill",
-      "/products",
-      "/clients",
-      "/notes",
-    ]);
-    setIsAddDialogOpen(false);
-    toast({ title: "Creator added successfully" });
+    setSavingStaff(true);
+    try {
+      // Creates a real Firebase login plus the staff record
+      const newCreator = await createStaff(
+        {
+          name: newCreatorName,
+          type: newCreatorType as StaffType,
+          expoId: newExpoId,
+          permissions: newCreatorPermissions,
+        },
+        newCreatorPassword,
+      );
+      setCreators([...creators, newCreator]);
+      setNewCreatorName("");
+      setNewCreatorPassword("");
+      setNewCreatorPermissions([
+        "/",
+        "/bills",
+        "/sample-bill",
+        "/products",
+        "/clients",
+        "/notes",
+      ]);
+      setIsAddDialogOpen(false);
+      toast({
+        title: "Staff login created",
+        description: `They can sign in with username "${newCreator.name}" and the password you set.`,
+      });
+    } catch (error) {
+      toast({
+        title: (error as Error).message || "Could not create staff login",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingStaff(false);
+    }
   };
 
   const handleEditCreator = async () => {
-    if (!editedCreatorName.trim() || !editingCreator) return;
-    if (
-      creators.some(
-        (c) =>
-          c.name === editedCreatorName.trim() && c.id !== editingCreator.id,
-      )
-    ) {
-      toast({ title: "Creator name already exists", variant: "destructive" });
+    if (!editedCreatorName.trim() || !editingCreator || savingStaff) return;
+    const newPassword = editedCreatorPassword;
+    if (newPassword && newPassword.length < MIN_PASSWORD_LENGTH) {
+      toast({
+        title: `Password must be at least ${MIN_PASSWORD_LENGTH} characters`,
+        variant: "destructive",
+      });
       return;
     }
-
-    const updatedCreator: BillCreator = {
-      ...editingCreator,
-      name: editedCreatorName.trim(),
-      password: editedCreatorPassword.trim(),
-      type: editedCreatorType,
-      expoId: editedCreatorType === "Expo" ? editedExpoId : undefined,
-      permissions: editedCreatorPermissions,
-    };
-
-    await saveCreator(updatedCreator);
-    setCreators(
-      creators.map((c) => (c.id === updatedCreator.id ? updatedCreator : c)),
-    );
-    setEditingCreator(null);
-    setEditedCreatorName("");
-    setEditedCreatorPassword("");
-    setIsEditDialogOpen(false);
-    toast({ title: "Creator updated successfully" });
+    setSavingStaff(true);
+    try {
+      const updatedCreator = await updateStaff(
+        editingCreator,
+        {
+          name: editedCreatorName,
+          type: editedCreatorType as StaffType,
+          expoId: editedExpoId,
+          permissions: editedCreatorPermissions,
+        },
+        newPassword || undefined,
+      );
+      setCreators(
+        creators.map((c) =>
+          c.id === editingCreator.id ? updatedCreator : c,
+        ),
+      );
+      setEditingCreator(null);
+      setEditedCreatorName("");
+      setEditedCreatorPassword("");
+      setIsEditDialogOpen(false);
+      toast({
+        title: newPassword
+          ? "Staff updated with the new password"
+          : "Staff updated successfully",
+      });
+    } catch (error) {
+      toast({
+        title: (error as Error).message || "Could not update staff",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingStaff(false);
+    }
   };
 
   const handleDeleteCreator = async () => {
     if (!creatorToDelete) return;
-    await deleteCreator(creatorToDelete.id);
-    setCreators(creators.filter((c) => c.id !== creatorToDelete.id));
-    setCreatorToDelete(null);
-    setIsDeleteDialogOpen(false);
-    toast({ title: "Creator deleted successfully" });
+    try {
+      // Removes the staff record: their login stops working immediately
+      await deleteStaff(creatorToDelete);
+      setCreators(creators.filter((c) => c.id !== creatorToDelete.id));
+      setCreatorToDelete(null);
+      setIsDeleteDialogOpen(false);
+      toast({ title: "Staff removed. Their login no longer works." });
+    } catch (error) {
+      toast({
+        title: (error as Error).message || "Could not remove staff",
+        variant: "destructive",
+      });
+    }
   };
 
   const openEditDialog = (creator: BillCreator, e: React.MouseEvent) => {
     e.stopPropagation();
     setEditingCreator(creator);
     setEditedCreatorName(creator.name);
-    setEditedCreatorPassword(creator.password || "");
+    setEditedCreatorPassword("");
     setEditedCreatorType(creator.type || "Creator");
     setEditedExpoId(creator.expoId || "");
     setEditedCreatorPermissions(
@@ -281,7 +323,6 @@ export default function BillCreators() {
     { path: "/notes", label: "Notes" },
     { path: "/ai-agent", label: "AI" },
     { path: "/bank-accounts", label: "Banks" },
-    { path: "/bill-creators", label: "Users" },
     { path: "/settings", label: "Settings" },
   ];
 
@@ -782,12 +823,13 @@ export default function BillCreators() {
               <DialogHeader className="dialog-form-header">
                 <DialogTitle>Add New Creator</DialogTitle>
                 <DialogDescription>
-                  Enter the name and password of the new bill creator.
+                  Creates a login for this staff member. They sign in with
+                  this name as the username and the password below.
                 </DialogDescription>
               </DialogHeader>
               <div className="dialog-form-body space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="name">Creator Name</Label>
+                  <Label htmlFor="name">Name (login username)</Label>
                   <Input
                     id="name"
                     placeholder="Creator name"
@@ -826,7 +868,7 @@ export default function BillCreators() {
                     <Input
                       id="password"
                       type={showNewPassword ? "text" : "password"}
-                      placeholder="Password"
+                      placeholder={`Password (min ${MIN_PASSWORD_LENGTH} characters)`}
                       value={newCreatorPassword}
                       onChange={(e) => setNewCreatorPassword(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && handleAddCreator()}
@@ -880,7 +922,9 @@ export default function BillCreators() {
                 >
                   Cancel
                 </Button>
-                <Button onClick={handleAddCreator}>Add</Button>
+                <Button onClick={handleAddCreator} disabled={savingStaff}>
+                  {savingStaff ? "Creating login..." : "Add"}
+                </Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
@@ -932,6 +976,10 @@ export default function BillCreators() {
                 )}
                 <div className="space-y-2">
                   <Label htmlFor="edit-password">New Password (optional)</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Leave empty to keep the current password. A new password
+                    signs this person out of the old one straight away.
+                  </p>
                   <div className="relative">
                     <Input
                       id="edit-password"
@@ -992,7 +1040,9 @@ export default function BillCreators() {
                 >
                   Cancel
                 </Button>
-                <Button onClick={handleEditCreator}>Save</Button>
+                <Button onClick={handleEditCreator} disabled={savingStaff}>
+                  {savingStaff ? "Saving..." : "Save"}
+                </Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
