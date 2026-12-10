@@ -1511,9 +1511,20 @@ export const savePurchaseBill = async (bill: PurchaseBill): Promise<void> => {
   }
 };
 
+/** True when a purchase bill has any recorded payment (paid or refunded). */
+export const purchaseBillHasPayments = (bill: Pick<PurchaseBill, "payments" | "paidAmount">) =>
+  (Array.isArray(bill.payments) && bill.payments.length > 0) ||
+  Math.abs(bill.paidAmount || 0) > 0.009;
+
 export const deletePurchaseBill = async (id: string): Promise<void> => {
   try {
     const docRef = doc(db, COLLECTIONS.PURCHASE_BILLS, id);
+    // Never delete payment records together with the bill: they must be
+    // removed one by one from the payment history first.
+    const snap = await getDoc(docRef);
+    if (snap.exists() && purchaseBillHasPayments(snap.data() as PurchaseBill)) {
+      throw new Error("PURCHASE_HAS_PAYMENTS");
+    }
     await deleteDoc(docRef);
   } catch (error) {
     console.error("Error deleting purchase bill:", error);

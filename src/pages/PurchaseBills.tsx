@@ -8,6 +8,7 @@ import {
   deletePurchaseBill,
   updatePurchaseBillPayment,
   deletePurchaseBillPayment,
+  purchaseBillHasPayments,
   savePurchaseReturn,
   deletePurchaseReturn,
   addPurchaseItemsToInventory,
@@ -1371,6 +1372,16 @@ function PurchaseBills({ mode = "normal" }: PurchaseBillsProps) {
   };
 
   const handleDelete = async (id: string) => {
+    const target = bills.find((b) => b.id === id);
+    if (target && purchaseBillHasPayments(target)) {
+      toast({
+        title: "Cannot delete",
+        description:
+          "This bill has payments recorded. Remove them from the payment history first.",
+        variant: "destructive",
+      });
+      return;
+    }
     setIsDeleting(id);
     try {
       await deletePurchaseBill(id);
@@ -1383,7 +1394,10 @@ function PurchaseBills({ mode = "normal" }: PurchaseBillsProps) {
       console.error("Error deleting bill:", error);
       toast({
         title: "Error",
-        description: "Failed to delete bill",
+        description:
+          (error as Error)?.message === "PURCHASE_HAS_PAYMENTS"
+            ? "This bill has payments recorded. Remove them from the payment history first."
+            : "Failed to delete bill",
         variant: "destructive",
       });
     } finally {
@@ -2810,15 +2824,22 @@ function PurchaseBills({ mode = "normal" }: PurchaseBillsProps) {
                                     <DropdownMenuItem
                                       onSelect={(e) => e.preventDefault()}
                                       className="gap-2 text-destructive focus:text-destructive"
-                                      disabled={bill.itemsAddedToInventory}
+                                      disabled={
+                                        bill.itemsAddedToInventory ||
+                                        purchaseBillHasPayments(bill)
+                                      }
                                     >
                                       <Trash2 className="h-4 w-4" />
                                       Delete Bill
-                                      {bill.itemsAddedToInventory && (
+                                      {bill.itemsAddedToInventory ? (
                                         <span className="text-[10px] ml-auto opacity-70">
                                           (In Inventory)
                                         </span>
-                                      )}
+                                      ) : purchaseBillHasPayments(bill) ? (
+                                        <span className="text-[10px] ml-auto opacity-70">
+                                          (Has payments)
+                                        </span>
+                                      ) : null}
                                     </DropdownMenuItem>
                                   </AlertDialogTrigger>
                                   <AlertDialogContent>
@@ -2827,9 +2848,9 @@ function PurchaseBills({ mode = "normal" }: PurchaseBillsProps) {
                                         Delete Purchase Bill?
                                       </AlertDialogTitle>
                                       <AlertDialogDescription>
-                                        This action cannot be undone and will
-                                        remove all associated payment and return
-                                        records.
+                                        This action cannot be undone. Bills
+                                        with payments can't be deleted; remove
+                                        their payments first.
                                       </AlertDialogDescription>
                                     </AlertDialogHeader>
                                     <AlertDialogFooter>

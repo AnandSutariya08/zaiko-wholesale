@@ -49,6 +49,14 @@ service cloud.firestore {
       allow list, write: if isAdmin();
     }
 
+    // A purchase bill that has payments recorded can't be deleted: its
+    // payments must be removed first, so payment records are never lost.
+    function purchaseBillHasNoPayments() {
+      return resource.data.get('payments', []).size() == 0
+        && resource.data.get('paidAmount', 0) < 0.01
+        && resource.data.get('paidAmount', 0) > -0.01;
+    }
+
     // Everything else. Sale bills (bills/) can be deleted by the admin only;
     // staff can still create, view and edit them.
     match /{collection}/{document=**} {
@@ -56,7 +64,8 @@ service cloud.firestore {
         && collection != 'creators' && collection != 'staffLogins';
       allow delete: if isBillingUser()
         && collection != 'creators' && collection != 'staffLogins'
-        && (collection != 'bills' || isAdmin());
+        && (collection != 'bills' || isAdmin())
+        && (collection != 'purchaseBills' || purchaseBillHasNoPayments());
     }
   }
 }

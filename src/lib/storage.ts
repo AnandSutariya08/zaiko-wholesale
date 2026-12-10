@@ -33,6 +33,7 @@ export {
   deletePurchaseBill,
   updatePurchaseBillPayment,
   deletePurchaseBillPayment,
+  purchaseBillHasPayments,
   savePurchaseReturn,
   deletePurchaseReturn,
   addPurchaseItemsToInventory,
