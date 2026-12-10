@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate } from "@/lib/billUtils";
 import { toast } from "sonner";
+import { getCurrentUser } from "@/pages/Auth";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { PaymentDialog } from "@/components/PaymentDialog";
 import {
@@ -82,12 +83,24 @@ export default function NonGSTBill() {
     })
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
+  const isAdmin = getCurrentUser().role === "admin";
+
   const handleDelete = async (id: string) => {
+    // Only the admin may delete bills (also enforced by the database rules)
+    if (!isAdmin) {
+      toast.error("Only the admin can delete bills");
+      return;
+    }
     setDeletingId(id);
-    await deleteBill(id);
-    await loadBills();
-    setDeletingId(null);
-    toast.success("Bill deleted successfully");
+    try {
+      await deleteBill(id);
+      await loadBills();
+      toast.success("Bill deleted successfully");
+    } catch {
+      toast.error("Could not delete the bill. Only the admin can delete bills.");
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const handlePaymentCollected = async (
@@ -324,21 +337,23 @@ export default function NonGSTBill() {
                               >
                                 <Eye className="h-3.5 w-3.5" />
                               </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 w-8 p-0 text-destructive"
-                                disabled={
-                                  deletingId === bill.id || bill.paidAmount > 0
-                                }
-                                onClick={() => handleDelete(bill.id)}
-                              >
-                                {deletingId === bill.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                )}
-                              </Button>
+                              {isAdmin && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 w-8 p-0 text-destructive"
+                                  disabled={
+                                    deletingId === bill.id || bill.paidAmount > 0
+                                  }
+                                  onClick={() => handleDelete(bill.id)}
+                                >
+                                  {deletingId === bill.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                </Button>
+                              )}
                             </div>
                           </div>
                         </div>

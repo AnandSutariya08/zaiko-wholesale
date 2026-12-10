@@ -30,6 +30,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
+import { getCurrentUser } from "@/pages/Auth";
 import { PaymentDialog } from "@/components/PaymentDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { BillPDF } from "@/components/BillView";
@@ -241,13 +242,25 @@ export default function Bills() {
     currentPage * pageSize,
   );
 
+  const isAdmin = getCurrentUser().role === "admin";
+
   const handleDelete = async (id: string) => {
+    // Only the admin may delete bills (also enforced by the database rules)
+    if (!isAdmin) {
+      toast.error("Only the admin can delete bills");
+      return;
+    }
     setDeletingId(id);
     await new Promise((resolve) => setTimeout(resolve, 500));
-    await deleteBill(id);
-    await loadData();
-    setDeletingId(null);
-    toast.success("Bill deleted successfully");
+    try {
+      await deleteBill(id);
+      await loadData();
+      toast.success("Bill deleted successfully");
+    } catch {
+      toast.error("Could not delete the bill. Only the admin can delete bills.");
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const handlePaymentCollected = async (
@@ -810,41 +823,43 @@ export default function Bills() {
                               <Edit className="h-3.5 w-3.5" />
                             </Button>
                           </Link>
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 w-8 rounded-lg p-0 text-destructive bg-background/80 hover:bg-destructive/10"
-                                disabled={
-                                  deletingId === bill.id || bill.paidAmount > 0
-                                }
-                              >
-                                {deletingId === bill.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                )}
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Delete Bill</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Are you sure? This cannot be undone.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction
-                                  onClick={() => handleDelete(bill.id)}
-                                  className="bg-destructive hover:bg-destructive/90"
+                          {isAdmin && (
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 w-8 rounded-lg p-0 text-destructive bg-background/80 hover:bg-destructive/10"
+                                  disabled={
+                                    deletingId === bill.id || bill.paidAmount > 0
+                                  }
                                 >
-                                  Delete
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
+                                  {deletingId === bill.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Delete Bill</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    Are you sure? This cannot be undone.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    onClick={() => handleDelete(bill.id)}
+                                    className="bg-destructive hover:bg-destructive/90"
+                                  >
+                                    Delete
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          )}
                         </div>
                       </div>
                     </div>

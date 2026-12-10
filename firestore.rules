@@ -49,10 +49,14 @@ service cloud.firestore {
       allow list, write: if isAdmin();
     }
 
-    // Everything else
+    // Everything else. Sale bills (bills/) can be deleted by the admin only;
+    // staff can still create, view and edit them.
     match /{collection}/{document=**} {
-      allow read, write: if isBillingUser()
+      allow read, create, update: if isBillingUser()
         && collection != 'creators' && collection != 'staffLogins';
+      allow delete: if isBillingUser()
+        && collection != 'creators' && collection != 'staffLogins'
+        && (collection != 'bills' || isAdmin());
     }
   }
 }
